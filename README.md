@@ -1,98 +1,61 @@
 # WebDAV Server
 
-A minimal WebDAV server.
-
-![](static/screenshot.png)
+A minimal WebDAV server with a React file browser, protected by Auth0 single sign-on.
 
 ## Features
 
-- WebDAV protocol support (PROPFIND, GET, PUT, DELETE, MKCOL, COPY, MOVE, etc.)
-- Directory browsing in the browser
-- Basic auth and OIDC (any standards-compliant provider) for authentication
+- WebDAV protocol support (PROPFIND, GET, PUT, DELETE, MKCOL, COPY, MOVE, etc.) under `/dav`
+- Browser file manager (browse, upload, download, rename, delete) (files open in a new tab via a short-lived signed link)
+- Auth0 SSO only: Authorization Code + PKCE in a popup window, no client secret, no server-side sessions
+- **Browser only.** There is no username/password auth, so native WebDAV clients (Finder, Explorer, rclone, ...) cannot connect. Requests to `/dav` need an Auth0 access token.
 
 ## Environment Variables
 
-| Variable                       | Description                                                              |
-| ------------------------------ | ------------------------------------------------------------------------ |
-| `WEBDAV_DIR`                   | **(Required)** Path to the directory to serve                            |
-| `WEBDAV_PORT`                  | Port to listen on (default: `8080`)                                      |
-| `WEBDAV_PREFIX`                | URL path prefix for WebDAV (default: `dav`; e.g. `/dav/movie.mp4`)       |
-| `WEBDAV_SSO_SESSION_EXPIRE_IN` | SSO session lifetime as a Go duration (default: `168h`, one week)        |
-| `WEBDAV_NO_AUTH`               | Set to any value to disable authentication                               |
-| `WEBDAV_USERNAME`              | Basic auth username                                                      |
-| `WEBDAV_PASSWORD`              | Basic auth password                                                      |
-| `WEBDAV_OIDC_ISSUER`           | OIDC issuer URL (e.g. `https://accounts.google.com`)                     |
-| `WEBDAV_OIDC_CLIENT_ID`        | OIDC client ID                                                           |
-| `WEBDAV_OIDC_CLIENT_SECRET`    | OIDC client secret                                                       |
-| `WEBDAV_OIDC_REDIRECT_URL`     | OIDC redirect URL (e.g. `http://localhost:8080/auth/callback`)           |
-| `WEBDAV_EMAIL_WHITELIST`       | Comma-separated list of allowed emails (matched against OIDC `email`)    |
-| `WEBDAV_ID_WHITELIST`          | Comma-separated list of allowed subject IDs (matched against OIDC `sub`) |
+| Variable                 | Description                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------- |
+| `WEBDAV_DIR`             | **(Required)** Path to the directory to serve                                           |
+| `WEBDAV_PORT`            | Port to listen on (default: `8080`)                                                     |
+| `WEBDAV_PREFIX`          | URL path prefix for the WebDAV endpoint (default: `dav`)                                |
+| `WEBDAV_NO_AUTH`         | Set to any value to disable authentication (instead of the SSO variables below)         |
+| `WEBDAV_OIDC_ISSUER`     | Auth0 issuer, e.g. `https://your-tenant.us.auth0.com/`                                  |
+| `WEBDAV_OIDC_CLIENT_ID`  | Client ID of the Auth0 **Single Page Application**                                      |
+| `WEBDAV_OIDC_AUDIENCE`   | Identifier of the Auth0 **API** (audience) that access tokens are issued for            |
 
-## Authentication Modes
+Set either `WEBDAV_NO_AUTH`, or the three `WEBDAV_OIDC_*` variables. Any user who can sign in to your Auth0 application is allowed, so disable sign-ups in Auth0 if the tenant is open to the public.
 
-| Mode         | Variables set                                                 | Who can access                                                    |
-| ------------ | ------------------------------------------------------------- | ----------------------------------------------------------------- |
-| No auth      | `WEBDAV_NO_AUTH`                                              | Everyone                                                          |
-| Basic auth   | `WEBDAV_USERNAME` + `WEBDAV_PASSWORD`                         | WebDAV clients and browsers (native dialog)                       |
-| OIDC         | OIDC vars + whitelist                                         | Browsers only (via SSO login page)                                |
-| Basic + OIDC | OIDC vars + whitelist + `WEBDAV_USERNAME` + `WEBDAV_PASSWORD` | Browsers via OIDC or password form; WebDAV clients via basic auth |
+## Auth0 setup
 
-## Usage
-
-### No authentication
+1. **APIs → Create API.** Set an identifier (e.g. `https://webdav.example.com`); this is `WEBDAV_OIDC_AUDIENCE`. Keep RS256 signing. Without an API audience Auth0 issues opaque access tokens, which the server cannot verify.
+2. **Applications → Create Application → Single Page Application.** Copy the client ID. In its settings add:
+   - **Allowed Callback URLs:** `https://your-host/auth/popup-callback` (and `http://localhost:8080/auth/popup-callback` for local use)
+   - **Allowed Web Origins** and **Allowed Origins (CORS):** `https://your-host` (the token exchange runs in the browser)
+3. Run the server:
 
 ```bash
 export WEBDAV_DIR=/path/to/files
-export WEBDAV_PREFIX=dav
-export WEBDAV_NO_AUTH=true
-
-go run .
-```
-
-### Basic auth
-
-```bash
-export WEBDAV_DIR=/path/to/files
-export WEBDAV_USERNAME=user
-export WEBDAV_PASSWORD=secret
-
-go run .
-```
-
-### OIDC
-
-Uses OIDC discovery, so any standards-compliant provider works (Google, Microsoft Entra, Keycloak, Zitadel, etc.).
-
-**Google:**
-
-Create an OAuth 2.0 Client ID in the [Google Cloud Console](https://console.cloud.google.com/apis/credentials), add your redirect URL as an authorised redirect URI, then:
-
-```bash
-export WEBDAV_DIR=/path/to/files
-export WEBDAV_OIDC_ISSUER=https://accounts.google.com
-export WEBDAV_OIDC_CLIENT_ID=xxx.apps.googleusercontent.com
-export WEBDAV_OIDC_CLIENT_SECRET=xxx
-export WEBDAV_OIDC_REDIRECT_URL=http://localhost:8080/auth/callback
-export WEBDAV_EMAIL_WHITELIST=alice@gmail.com,bob@gmail.com
-
-go run .
-```
-
-**Microsoft Entra ID:**
-
-```bash
-export WEBDAV_OIDC_ISSUER=https://login.microsoftonline.com/{tenant}/v2.0
+export WEBDAV_OIDC_ISSUER=https://your-tenant.us.auth0.com/
 export WEBDAV_OIDC_CLIENT_ID=xxx
-export WEBDAV_OIDC_CLIENT_SECRET=xxx
-export WEBDAV_OIDC_REDIRECT_URL=http://localhost:8080/auth/callback
-export WEBDAV_EMAIL_WHITELIST=alice@example.com
+export WEBDAV_OIDC_AUDIENCE=https://webdav.example.com
+
+go run .
 ```
 
-At least one of `WEBDAV_EMAIL_WHITELIST` or `WEBDAV_ID_WHITELIST` is required when using OIDC.
+Notes:
 
-### Basic auth + OIDC
+- The login session lives in the tab's `sessionStorage`: it survives reloads, not closing the tab. Token lifetime is controlled by the API's settings in Auth0.
+- "Sign out" clears the local session only; the Auth0 session stays, so the next sign-in popup usually completes without asking for credentials.
+- Browser popup blockers apply only if sign-in isn't started by a click, which it always is here.
 
-Set all of the above variables together. Browsers are authenticated via OIDC SSO or a username/password form; WebDAV clients use basic auth credentials directly.
+## Building
+
+The web app is built with Vite and embedded into the Go binary, so build it first:
+
+```bash
+cd web && npm ci && npm run build && cd ..
+go build -o webdav .
+```
+
+For development, run the Go server (e.g. with `WEBDAV_NO_AUTH=true WEBDAV_DIR=./testdir`) and `npm run dev` in `web/`; Vite proxies `/dav` and `/config.json` to `localhost:8080`.
 
 ### Docker Compose
 
@@ -104,18 +67,9 @@ services:
       - "8080:8080"
     environment:
       WEBDAV_DIR: /data
-      WEBDAV_USERNAME: admin
-      WEBDAV_PASSWORD: secret
-      # OIDC (optional)
-      # WEBDAV_OIDC_ISSUER: https://accounts.google.com
-      # WEBDAV_OIDC_CLIENT_ID: xxx.apps.googleusercontent.com
-      # WEBDAV_OIDC_CLIENT_SECRET: xxx
-      # WEBDAV_OIDC_REDIRECT_URL: http://your-host:8080/auth/callback
-      # WEBDAV_EMAIL_WHITELIST: alice@gmail.com,bob@gmail.com
+      WEBDAV_OIDC_ISSUER: https://your-tenant.us.auth0.com/
+      WEBDAV_OIDC_CLIENT_ID: xxx
+      WEBDAV_OIDC_AUDIENCE: https://webdav.example.com
     volumes:
       - /path/to/my/data:/data
 ```
-
-## Attribution
-
-- <a href="https://www.flaticon.com/free-icons/hdd" title="hdd icons">Hdd icons created by Fathema Khanom - Flaticon</a>

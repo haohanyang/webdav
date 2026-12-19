@@ -12,7 +12,6 @@ webdav.exe
 testdir/
 *.cmd
 
-assets/fontawesome
-assets/app.css
-
+# Web app
 node_modules/
+web/dist/

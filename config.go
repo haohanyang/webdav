@@ -5,68 +5,43 @@ import (
 	"os"
 	"path"
 	"strings"
-	"time"
 )
 
 const (
-	envDir                = "WEBDAV_DIR"
-	envPort               = "WEBDAV_PORT"
-	envPrefix             = "WEBDAV_PREFIX"
-	envNoAuth             = "WEBDAV_NO_AUTH"
-	envUsername           = "WEBDAV_USERNAME"
-	envPassword           = "WEBDAV_PASSWORD"
-	envOIDCIssuer         = "WEBDAV_OIDC_ISSUER"
-	envOIDCClientID       = "WEBDAV_OIDC_CLIENT_ID"
-	envOIDCClientSecret   = "WEBDAV_OIDC_CLIENT_SECRET"
-	envOIDCRedirectURL    = "WEBDAV_OIDC_REDIRECT_URL"
-	envEmailWhitelist     = "WEBDAV_EMAIL_WHITELIST"
-	envIDWhitelist        = "WEBDAV_ID_WHITELIST"
-	envSSOSessionExpireIn = "WEBDAV_SSO_SESSION_EXPIRE_IN"
+	envDir          = "WEBDAV_DIR"
+	envPort         = "WEBDAV_PORT"
+	envPrefix       = "WEBDAV_PREFIX"
+	envNoAuth       = "WEBDAV_NO_AUTH"
+	envOIDCIssuer   = "WEBDAV_OIDC_ISSUER"
+	envOIDCClientID = "WEBDAV_OIDC_CLIENT_ID"
+	envOIDCAudience = "WEBDAV_OIDC_AUDIENCE"
 )
 
-const defaultSessionDuration = 7 * 24 * time.Hour
+// First path segments used by the web app; the WebDAV prefix must not shadow them.
+var reservedPrefixes = []string{"assets", "auth", "browse", "config.json", "icon.png", "icon.svg"}
 
 type config struct {
-	dir              string
-	port             string
-	prefixPath       string
-	noAuth           bool
-	username         string
-	password         string
-	oidcIssuer       string
-	oidcClientID     string
-	oidcClientSecret string
-	oidcRedirectURL  string
-	emailWhitelist   string
-	idWhitelist      string
-	sessionDuration  time.Duration
+	dir          string
+	port         string
+	prefixPath   string
+	noAuth       bool
+	oidcIssuer   string
+	oidcClientID string
+	oidcAudience string
 }
 
 func loadConfig() (config, error) {
 	cfg := config{
-		dir:              os.Getenv(envDir),
-		port:             os.Getenv(envPort),
-		noAuth:           os.Getenv(envNoAuth) != "",
-		username:         os.Getenv(envUsername),
-		password:         os.Getenv(envPassword),
-		oidcIssuer:       os.Getenv(envOIDCIssuer),
-		oidcClientID:     os.Getenv(envOIDCClientID),
-		oidcClientSecret: os.Getenv(envOIDCClientSecret),
-		oidcRedirectURL:  os.Getenv(envOIDCRedirectURL),
-		emailWhitelist:   os.Getenv(envEmailWhitelist),
-		idWhitelist:      os.Getenv(envIDWhitelist),
-		sessionDuration:  defaultSessionDuration,
+		dir:          os.Getenv(envDir),
+		port:         os.Getenv(envPort),
+		noAuth:       os.Getenv(envNoAuth) != "",
+		oidcIssuer:   strings.TrimSpace(os.Getenv(envOIDCIssuer)),
+		oidcClientID: strings.TrimSpace(os.Getenv(envOIDCClientID)),
+		oidcAudience: strings.TrimSpace(os.Getenv(envOIDCAudience)),
 	}
 
 	if cfg.dir == "" {
 		return config{}, fmt.Errorf("%s environment variable is required", envDir)
-	}
-	if value := strings.TrimSpace(os.Getenv(envSSOSessionExpireIn)); value != "" {
-		duration, err := time.ParseDuration(value)
-		if err != nil || duration <= 0 {
-			return config{}, fmt.Errorf("%s must be a positive Go duration (for example, 168h)", envSSOSessionExpireIn)
-		}
-		cfg.sessionDuration = duration
 	}
 
 	prefix := strings.TrimSpace(os.Getenv(envPrefix))
@@ -76,6 +51,12 @@ func loadConfig() (config, error) {
 	cfg.prefixPath = path.Clean("/" + strings.Trim(prefix, "/"))
 	if cfg.prefixPath == "/" || cfg.prefixPath == "." {
 		return config{}, fmt.Errorf("%s must be a non-empty path (default: dav)", envPrefix)
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(cfg.prefixPath, "/"), "/")
+	for _, r := range reservedPrefixes {
+		if first == r {
+			return config{}, fmt.Errorf("%s must not start with %q (used by the web app)", envPrefix, r)
+		}
 	}
 
 	return cfg, nil
